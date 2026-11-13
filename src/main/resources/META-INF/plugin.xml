@@ -1,0 +1,34 @@
+<idea-plugin>
+    <id>com.captsiro.theme-switch</id>
+    <name>Theme Switch</name>
+    <vendor>CaptSiro</vendor>
+
+    <description><![CDATA[
+        Automatically switches between a light and a dark theme based on your location and local time.
+        <ul>
+            <li>Light theme between sunrise and sunset, dark theme the rest of the day (both configurable)</li>
+            <li>Location can be set manually, detected once, or detected on every IDE start up (IP based)</li>
+            <li>Works offline after the location is known; sunrise / sunset are calculated locally</li>
+            <li>A theme picked by hand is kept until the next sunrise / sunset</li>
+        </ul>
+        Configure in <b>Settings | Appearance &amp; Behavior | Theme Switch</b>.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable
+            id="com.captsiro.themeswitch.settings"
+            parentId="appearance"
+            displayName="Theme Switch"
+            instance="com.captsiro.themeswitch.settings.ThemeSwitchConfigurable"/>
+
+        <notificationGroup id="Theme Switch" displayType="BALLOON"/>
+    </extensions>
+
+    <applicationListeners>
+        <listener
+            class="com.captsiro.themeswitch.ThemeSwitchStartup"
+            topic="com.intellij.ide.AppLifecycleListener"/>
+    </applicationListeners>
+</idea-plugin>
