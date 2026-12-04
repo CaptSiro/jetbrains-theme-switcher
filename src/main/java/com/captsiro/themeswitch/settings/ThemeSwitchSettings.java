@@ -1,6 +1,7 @@
 package com.captsiro.themeswitch.settings;
 
 import com.captsiro.themeswitch.Phase;
+import com.captsiro.themeswitch.PhaseSource;
 import com.captsiro.themeswitch.location.Location;
 import com.captsiro.themeswitch.location.LocationMode;
 import com.intellij.openapi.application.ApplicationManager;
@@ -17,6 +18,7 @@ public final class ThemeSwitchSettings implements PersistentStateComponent<Theme
      */
     public static class Data {
         public boolean enabled = true;
+        public PhaseSource phaseSource = PhaseSource.SUN;
         public LocationMode locationMode = LocationMode.AUTO_ONCE;
 
         public boolean hasLocation = false;
@@ -57,6 +59,12 @@ public final class ThemeSwitchSettings implements PersistentStateComponent<Theme
 
     public boolean isEnabled() {
         return this.data.enabled;
+    }
+
+    public PhaseSource getPhaseSource() {
+        return this.data.phaseSource == null
+            ? PhaseSource.SUN
+            : this.data.phaseSource;
     }
 
     public LocationMode getLocationMode() {

@@ -4,12 +4,15 @@
     <vendor>CaptSiro</vendor>
 
     <description><![CDATA[
-        Automatically switches between a light and a dark theme based on your location and local time.
+        Automatically switches between a light and a dark theme based on your location and local time,
+        or on your system's light / dark preference.
         <ul>
             <li>Light theme between sunrise and sunset, dark theme the rest of the day (both configurable)</li>
             <li>Location can be set manually, detected once, or detected on every IDE start up (IP based)</li>
             <li>Works offline after the location is known; sunrise / sunset are calculated locally</li>
+            <li>Can follow the system's light / dark preference instead, e.g. when another program switches it</li>
             <li>A theme picked by hand is kept until the next sunrise / sunset</li>
+            <li><b>Switch to Light / Dark Theme Now</b> actions, available from Search Everywhere</li>
         </ul>
         Configure in <b>Settings | Appearance &amp; Behavior | Theme Switch</b>.
     ]]></description>
@@ -25,6 +28,19 @@
 
         <notificationGroup id="Theme Switch" displayType="BALLOON"/>
     </extensions>
+
+    <actions>
+        <action
+            id="com.captsiro.themeswitch.SwitchToLightNow"
+            class="com.captsiro.themeswitch.actions.SwitchThemeNowAction$Light"
+            text="Switch to Light Theme Now"
+            description="Apply the day theme from Theme Switch settings until the next automatic switch"/>
+        <action
+            id="com.captsiro.themeswitch.SwitchToDarkNow"
+            class="com.captsiro.themeswitch.actions.SwitchThemeNowAction$Dark"
+            text="Switch to Dark Theme Now"
+            description="Apply the night theme from Theme Switch settings until the next automatic switch"/>
+    </actions>
 
     <applicationListeners>
         <listener

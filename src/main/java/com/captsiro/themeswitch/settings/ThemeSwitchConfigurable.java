@@ -1,12 +1,14 @@
 package com.captsiro.themeswitch.settings;
 
 import com.captsiro.themeswitch.Phase;
+import com.captsiro.themeswitch.PhaseSource;
 import com.captsiro.themeswitch.ThemeSwitcher;
 import com.captsiro.themeswitch.Themes;
 import com.captsiro.themeswitch.location.Location;
 import com.captsiro.themeswitch.location.LocationDetector;
 import com.captsiro.themeswitch.location.LocationMode;
 import com.captsiro.themeswitch.solar.SolarCalculator;
+import com.captsiro.themeswitch.system.SystemTheme;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.options.Configurable;
@@ -50,6 +52,7 @@ public final class ThemeSwitchConfigurable implements Configurable {
 
     private JPanel root;
     private JBCheckBox enabled;
+    private ComboBox<PhaseSource> phaseSource;
     private ComboBox<LocationMode> locationMode;
     private JBTextField latitude;
     private JBTextField longitude;
@@ -73,7 +76,13 @@ public final class ThemeSwitchConfigurable implements Configurable {
 
     @Override
     public JComponent createComponent() {
-        this.enabled = new JBCheckBox("Switch theme automatically at sunrise and sunset");
+        this.enabled = new JBCheckBox("Switch theme automatically");
+
+        this.phaseSource = new ComboBox<>(PhaseSource.values());
+        this.phaseSource.addActionListener(event -> {
+            this.updateEnabledState();
+            this.updateSunStatus();
+        });
 
         this.locationMode = new ComboBox<>(LocationMode.values());
         this.locationMode.addActionListener(event -> this.updateEnabledState());
@@ -115,6 +124,7 @@ public final class ThemeSwitchConfigurable implements Configurable {
 
         this.root = FormBuilder.createFormBuilder()
             .addComponent(this.enabled)
+            .addLabeledComponent("Switch by:", this.phaseSource)
             .addSeparator()
             .addLabeledComponent("Location:", this.locationMode)
             .addLabeledComponent("Latitude:", this.latitude)
@@ -144,6 +154,7 @@ public final class ThemeSwitchConfigurable implements Configurable {
         var data = ThemeSwitchSettings.getInstance().getState();
 
         return this.enabled.isSelected() != data.enabled
+            || this.phaseSource.getSelectedItem() != ThemeSwitchSettings.getInstance().getPhaseSource()
             || this.locationMode.getSelectedItem() != ThemeSwitchSettings.getInstance().getLocationMode()
             || !this.latitude.getText().trim().equals(data.hasLocation ? Location.formatCoordinate(data.latitude) : "")
             || !this.longitude.getText().trim().equals(data.hasLocation ? Location.formatCoordinate(data.longitude) : "")
@@ -155,21 +166,23 @@ public final class ThemeSwitchConfigurable implements Configurable {
     public void apply() throws ConfigurationException {
         var settings = ThemeSwitchSettings.getInstance();
         var data = settings.getState();
+        var source = (PhaseSource) this.phaseSource.getSelectedItem();
         var mode = (LocationMode) this.locationMode.getSelectedItem();
         var location = this.readLocation();
 
-        if (mode == LocationMode.MANUAL && location == null) {
+        if (source == PhaseSource.SUN && mode == LocationMode.MANUAL && location == null) {
             throw new ConfigurationException("Latitude and longitude are required when the location is set manually");
         }
 
         data.enabled = this.enabled.isSelected();
+        data.phaseSource = source;
         data.locationMode = mode;
         data.dayThemeId = selectedId(this.dayTheme);
         data.nightThemeId = selectedId(this.nightTheme);
         settings.setLocation(location);
 
         // Automatic mode without a known location yet - detect it in the background first
-        if (location == null) {
+        if (source == PhaseSource.SUN && location == null) {
             ThemeSwitcher.getInstance().startUp();
             return;
         }
@@ -184,6 +197,7 @@ public final class ThemeSwitchConfigurable implements Configurable {
         var location = settings.getLocation();
 
         this.enabled.setSelected(data.enabled);
+        this.phaseSource.setSelectedItem(settings.getPhaseSource());
         this.locationMode.setSelectedItem(settings.getLocationMode());
         this.setLocationFields(location);
         this.detectStatus.setText("");
@@ -287,16 +301,27 @@ public final class ThemeSwitchConfigurable implements Configurable {
     }
 
     /**
-     * Coordinates are editable only in manual mode, automatic modes just display the detected values
+     * Coordinates are editable only in manual mode, automatic modes just display the detected values. Location
+     * is not used at all when following the system preference
      */
     private void updateEnabledState() {
+        var usesLocation = this.phaseSource.getSelectedItem() == PhaseSource.SUN;
         var isManual = this.locationMode.getSelectedItem() == LocationMode.MANUAL;
 
+        this.locationMode.setEnabled(usesLocation);
+        this.latitude.setEnabled(usesLocation);
+        this.longitude.setEnabled(usesLocation);
         this.latitude.setEditable(isManual);
         this.longitude.setEditable(isManual);
+        this.detect.setEnabled(usesLocation);
     }
 
     private void updateSunStatus() {
+        if (this.phaseSource.getSelectedItem() == PhaseSource.SYSTEM) {
+            this.updateSystemStatus();
+            return;
+        }
+
         var location = this.tryReadLocation();
 
         if (location == null) {
@@ -313,6 +338,34 @@ public final class ThemeSwitchConfigurable implements Configurable {
                 + ", sunset " + formatTime(times.sunset())
                 + " (" + zone.getId() + "). It is " + phase.name().toLowerCase() + " now."
         );
+    }
+
+
+
+    /**
+     * Reading the preference may run a command, so it is done off EDT
+     */
+    private void updateSystemStatus() {
+        this.sunStatus.setText("Reading system theme...");
+
+        var modality = ModalityState.stateForComponent(this.root);
+
+        ApplicationManager.getApplication().executeOnPooledThread(() -> {
+            var phase = SystemTheme.phase();
+
+            var text = phase == null
+                ? "System light / dark preference can not be read on this system"
+                : "System is using a " + (phase == Phase.DAY ? "light" : "dark") + " theme now.";
+
+            ApplicationManager.getApplication().invokeLater(() -> {
+                // Settings dialog was closed, or the source was changed back in the meantime
+                if (this.root == null || this.phaseSource.getSelectedItem() != PhaseSource.SYSTEM) {
+                    return;
+                }
+
+                this.sunStatus.setText(text);
+            }, modality);
+        });
     }
 
 

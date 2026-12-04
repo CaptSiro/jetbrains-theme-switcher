@@ -17,6 +17,11 @@ theme for the rest of the day.
   2. **Detect automatically once**: the location is found the first time and then kept.
   3. **Detect automatically on every IDE start up**: if detection fails, the last known location is used.
 - **Works offline** once the location is known.
+- **Can follow your system instead.** If another program already switches your system between light
+  and dark, choose **Switch by: System's light / dark preference** and the IDE follows it. On Windows
+  the switch is instant; on macOS and Linux (GNOME `color-scheme`) it is checked every minute.
+- **Switch right now.** Press <kbd>Shift</kbd> <kbd>Shift</kbd> and run **Switch to Light Theme Now**
+  or **Switch to Dark Theme Now**. The theme stays until the next automatic switch.
 
 ## Installation
 
@@ -33,6 +38,7 @@ Open **Settings | Appearance & Behavior | Theme Switch**.
 | Setting           | Description                                                           |
 |-------------------|-----------------------------------------------------------------------|
 | Switch theme...   | Turns automatic switching on or off                                   |
+| Switch by         | Sunrise and sunset at your location, or the system's light / dark preference |
 | Location          | How your location is found (manual / detect once / detect on start up) |
 | Latitude          | Degrees, north is positive (e.g. `50.0755`)                           |
 | Longitude         | Degrees, east is positive (e.g. `14.4378`)                            |
@@ -96,6 +102,9 @@ src/main/java/com/captsiro/themeswitch/
 ├── ThemeSwitcher.java         # app service: checks every minute and applies themes
 ├── ThemeSwitchStartup.java    # finds the location and starts the switcher when the IDE starts
 ├── Themes.java                # lists installed themes and applies one
+├── PhaseSource.java          # sun or system preference decides day / night
+├── actions/                   # "Switch to Light / Dark Theme Now" actions
+├── system/                    # reads the system's light / dark preference
 ├── location/                  # Location, LocationMode, IP-based LocationDetector
 ├── settings/                  # saved settings + settings page
 └── solar/                     # sun position and sunrise / sunset calculation

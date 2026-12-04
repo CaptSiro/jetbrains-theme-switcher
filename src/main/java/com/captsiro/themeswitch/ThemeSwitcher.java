@@ -3,6 +3,7 @@ package com.captsiro.themeswitch;
 import com.captsiro.themeswitch.location.LocationDetector;
 import com.captsiro.themeswitch.settings.ThemeSwitchSettings;
 import com.captsiro.themeswitch.solar.SolarCalculator;
+import com.captsiro.themeswitch.system.SystemTheme;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.Disposable;
@@ -18,8 +19,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Periodically compares the sun's position at the programmer's location with the last seen phase and switches
- * the theme on sunrise / sunset.
+ * Periodically compares the current phase with the last seen one and switches the theme when it changes. The phase
+ * comes either from the sun's position at the programmer's location or from the system's light / dark preference.
  * <p>The theme is applied only when the phase <em>changes</em> (and once on start), so a theme picked manually
  * during the day is kept until the next sunrise / sunset</p>
  */
@@ -39,7 +40,13 @@ public final class ThemeSwitcher implements Disposable {
 
 
     private ScheduledFuture<?> task;
+    private Runnable stopListening;
     private volatile Phase lastPhase;
+
+    /**
+     * Separate from the service's monitor, a slow system theme read must not block restart() on EDT
+     */
+    private final Object checkLock = new Object();
 
 
 
@@ -50,7 +57,7 @@ public final class ThemeSwitcher implements Disposable {
         ApplicationManager.getApplication().executeOnPooledThread(() -> {
             var settings = ThemeSwitchSettings.getInstance();
 
-            var shouldDetect = switch (settings.getLocationMode()) {
+            var shouldDetect = settings.getPhaseSource() == PhaseSource.SUN && switch (settings.getLocationMode()) {
                 case MANUAL -> false;
                 case AUTO_ONCE -> settings.getLocation() == null;
                 case AUTO_ON_STARTUP -> true;
@@ -75,6 +82,13 @@ public final class ThemeSwitcher implements Disposable {
         }
 
         this.lastPhase = null;
+
+        if (ThemeSwitchSettings.getInstance().getPhaseSource() == PhaseSource.SYSTEM) {
+            this.stopListening = SystemTheme.listen(
+                () -> AppExecutorUtil.getAppExecutorService().execute(this::check)
+            );
+        }
+
         this.task = AppExecutorUtil.getAppScheduledExecutorService().scheduleWithFixedDelay(
             this::check,
             0,
@@ -84,6 +98,11 @@ public final class ThemeSwitcher implements Disposable {
     }
 
     public synchronized void stop() {
+        if (this.stopListening != null) {
+            this.stopListening.run();
+            this.stopListening = null;
+        }
+
         if (this.task == null) {
             return;
         }
@@ -120,32 +139,37 @@ public final class ThemeSwitcher implements Disposable {
                 return;
             }
 
-            var location = settings.getLocation();
-            if (location == null) {
-                return;
-            }
+            synchronized (this.checkLock) {
+                var phase = currentPhase(settings);
+                if (phase == null || phase == this.lastPhase) {
+                    return;
+                }
 
-            var phase = SolarCalculator.phase(location, Instant.now());
-            if (phase == this.lastPhase) {
-                return;
+                this.lastPhase = phase;
+                ApplicationManager.getApplication().invokeLater(
+                    () -> this.apply(phase),
+                    ModalityState.nonModal()
+                );
             }
-
-            this.lastPhase = phase;
-            ApplicationManager.getApplication().invokeLater(
-                () -> this.apply(phase),
-                ModalityState.nonModal()
-            );
         } catch (RuntimeException e) {
             LOG.error("Theme switch check failed", e);
         }
     }
 
     private void apply(Phase phase) {
-        var settings = ThemeSwitchSettings.getInstance();
-        if (!settings.isEnabled()) {
+        if (!ThemeSwitchSettings.getInstance().isEnabled()) {
             return;
         }
 
+        this.switchTo(phase);
+    }
+
+    /**
+     * Apply the theme configured for given phase right away, even when automatic switching is off. Must be called
+     * on EDT. Automatic switching keeps it until the next phase change
+     */
+    public void switchTo(Phase phase) {
+        var settings = ThemeSwitchSettings.getInstance();
         var theme = Themes.resolve(settings.getThemeId(phase), phase);
         if (theme == null) {
             return;
@@ -154,6 +178,22 @@ public final class ThemeSwitcher implements Disposable {
         if (Themes.apply(theme)) {
             LOG.info("Switched to " + phase + " theme: " + theme.getName());
         }
+    }
+
+    /**
+     * @return null when the phase can not be determined (unknown location, unreadable system preference)
+     */
+    private static Phase currentPhase(ThemeSwitchSettings settings) {
+        if (settings.getPhaseSource() == PhaseSource.SYSTEM) {
+            return SystemTheme.phase();
+        }
+
+        var location = settings.getLocation();
+        if (location == null) {
+            return null;
+        }
+
+        return SolarCalculator.phase(location, Instant.now());
     }
 
     private static void notify(String content, NotificationType type) {
